@@ -7,13 +7,36 @@ from frappe.query_builder.functions import Avg, Coalesce, Count, Date, DateForma
 from pypika.functions import Function
 
 from crm.fcrm.doctype.crm_dashboard.crm_dashboard import create_default_manager_dashboard
-from crm.utils import sales_user_only
+from crm.utils import crm_user_only
 
 
 # Custom function for TIMESTAMPDIFF (MySQL/MariaDB)
 class TimestampDiff(Function):
 	def __init__(self, unit, start, end, **kwargs):
 		super().__init__("TIMESTAMPDIFF", unit, start, end, **kwargs)
+
+
+def _get_dashboard_user_scope(user):
+	roles = set(frappe.get_roles(frappe.session.user))
+
+	# Admissions Officer remains record-scoped even if also assigned a Sales role.
+	if "Admissions Officer" in roles and not roles.intersection({
+		"Admissions Reviewer",
+		"Technical Administrator",
+		"System Manager",
+	}):
+		return frappe.session.user
+
+	# Sales Users cannot request dashboard aggregates for another user.
+	if "Sales User" in roles and not roles.intersection({
+		"Sales Manager",
+		"Admissions Reviewer",
+		"Technical Administrator",
+		"System Manager",
+	}):
+		return frappe.session.user
+
+	return user
 
 
 @frappe.whitelist()
@@ -23,7 +46,7 @@ def reset_to_default():
 
 
 @frappe.whitelist()
-@sales_user_only
+@crm_user_only
 def get_dashboard(from_date: str | None = None, to_date: str | None = None, user: str | None = None):
 	"""
 	Get the dashboard data for the CRM dashboard.
@@ -33,12 +56,7 @@ def get_dashboard(from_date: str | None = None, to_date: str | None = None, user
 		from_date = frappe.utils.get_first_day(from_date or frappe.utils.nowdate())
 		to_date = frappe.utils.get_last_day(to_date or frappe.utils.nowdate())
 
-	roles = frappe.get_roles(frappe.session.user)
-	is_sales_manager = "Sales Manager" in roles or "System Manager" in roles
-	is_sales_user = "Sales User" in roles and not is_sales_manager
-
-	if is_sales_user:
-		user = frappe.session.user
+	user = _get_dashboard_user_scope(user)
 
 	dashboard = frappe.db.exists("CRM Dashboard", "Manager Dashboard")
 
@@ -62,7 +80,7 @@ def get_dashboard(from_date: str | None = None, to_date: str | None = None, user
 
 
 @frappe.whitelist()
-@sales_user_only
+@crm_user_only
 def get_chart(
 	name: str, type: str, from_date: str | None = None, to_date: str | None = None, user: str | None = None
 ):
@@ -73,12 +91,7 @@ def get_chart(
 		from_date = frappe.utils.get_first_day(from_date or frappe.utils.nowdate())
 		to_date = frappe.utils.get_last_day(to_date or frappe.utils.nowdate())
 
-	roles = frappe.get_roles(frappe.session.user)
-	is_sales_manager = "Sales Manager" in roles or "System Manager" in roles
-	is_sales_user = "Sales User" in roles and not is_sales_manager
-
-	if is_sales_user:
-		user = frappe.session.user
+	user = _get_dashboard_user_scope(user)
 
 	method_name = f"get_{name}"
 	if hasattr(frappe.get_attr("crm.api.dashboard"), method_name):

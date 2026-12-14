@@ -115,31 +115,63 @@ def is_admin(user: str | None = None) -> bool:
 
 
 def is_sales_user(user: str | None = None) -> bool:
-	"""
-	Check whether `user` is an agent
+        """Check whether a user has a Sales role for sales-only actions."""
+        user = user or frappe.session.user
+        if user == "Administrator":
+                return True
 
-	:param user: User to check against, defaults to current user
-	:return: Whether `user` is an agent
-	"""
-	user = user or frappe.session.user
-	return is_admin() or "Sales Manager" in frappe.get_roles(user) or "Sales User" in frappe.get_roles(user)
+        roles = set(frappe.get_roles(user))
+        return bool(roles.intersection({"Sales Manager", "Sales User"}))
+
+
+def is_crm_user(user: str | None = None) -> bool:
+        """Check whether a user has an authorized CRM application role."""
+        user = user or frappe.session.user
+        if user == "Administrator":
+                return True
+
+        roles = set(frappe.get_roles(user))
+        crm_roles = {
+                "System Manager",
+                "Sales Manager",
+                "Sales User",
+                "Admissions Officer",
+                "Admissions Reviewer",
+                "Technical Administrator",
+        }
+        return bool(roles.intersection(crm_roles))
 
 
 def sales_user_only(fn: callable) -> callable:
-	"""Decorator to validate if user is an agent."""
+        """Restrict an endpoint to Sales roles."""
 
-	@functools.wraps(fn)
-	def wrapper(*args, **kwargs):
-		if not is_sales_user():
-			frappe.throw(
-				msg=_("You are not permitted to access this resource."),
-				title=_("Not Allowed"),
-				exc=frappe.PermissionError,
-			)
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+                if not is_sales_user():
+                        frappe.throw(
+                                msg=_("You are not permitted to access this resource."),
+                                title=_("Not Allowed"),
+                                exc=frappe.PermissionError,
+                        )
+                return fn(*args, **kwargs)
 
-		return fn(*args, **kwargs)
+        return wrapper
 
-	return wrapper
+
+def crm_user_only(fn: callable) -> callable:
+        """Restrict an endpoint to authorized CRM application roles."""
+
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+                if not is_crm_user():
+                        frappe.throw(
+                                msg=_("You are not permitted to access this resource."),
+                                title=_("Not Allowed"),
+                                exc=frappe.PermissionError,
+                        )
+                return fn(*args, **kwargs)
+
+        return wrapper
 
 
 def is_frappe_version(version: str, above: bool = False, below: bool = False):
